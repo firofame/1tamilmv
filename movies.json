@@ -1,8 +1,27 @@
 {
   "source": "https://www.1tamilmv.money/",
-  "scrapedAt": "2026-11-28T20:55:16.175Z",
-  "topUpdatedAt": "2026-11-28T07:42:52.573Z",
+  "scrapedAt": "2026-11-29T10:21:47.451Z",
+  "topUpdatedAt": "2026-11-29T10:21:47.451Z",
   "movies": [
+    {
+      "title": "Hanuman Ansh",
+      "year": 2026,
+      "type": "movie",
+      "language": "Malayalam",
+      "dubbed": true,
+      "audioLanguages": [
+        "Telugu",
+        "Malayalam",
+        "Kannada"
+      ],
+      "sections": [
+        "RECENTLY ADDED"
+      ],
+      "releaseTitle": "Hanuman Ansh (2026) HD + ESub - [1080p & 720p - AVC / HEVC - [TEL + MAL + KAN] - 9GB + Rips]",
+      "url": "https://www.1tamilmv.money/index.php?/forums/topic/201408-hanuman-ansh-2026-true-web-dl-1080p-720p-avc-hevc-telugu-malayalam-kannada-dd51-640kbps-17gb-4gb-14gb-950mb-x264-700mb-400mb-250mb-esub/",
+      "poster": "https://www.pixelbb.com/images/2026/11/28/gxYWUxXk.jpg",
+      "firstSeenAt": "2026-11-29T10:21:47.451Z"
+    },
     {
       "title": "Aadarsha Kutumbam House No: 47",
       "year": 2026,
