@@ -1,7 +1,7 @@
 {
   "source": "https://www.1tamilmv.money/",
-  "scrapedAt": "2026-11-29T10:21:47.451Z",
-  "topUpdatedAt": "2026-11-29T10:21:47.451Z",
+  "scrapedAt": "2026-11-30T11:33:44.277Z",
+  "topUpdatedAt": "2026-11-30T11:33:44.277Z",
   "movies": [
     {
       "title": "Hanuman Ansh",
@@ -3191,6 +3191,27 @@
     }
   ],
   "tvShows": [
+    {
+      "title": "Melbourne Mates",
+      "year": 2026,
+      "type": "tv_show",
+      "language": "Malayalam",
+      "dubbed": true,
+      "audioLanguages": [
+        "Tamil",
+        "Telugu",
+        "Hindi",
+        "Malayalam",
+        "Kannada"
+      ],
+      "sections": [
+        "RECENTLY ADDED"
+      ],
+      "releaseTitle": "Melbourne Mates (2026) S01 EP (01-06) HD + ESub - [1080p & 720p - AVC - [Tamil + Telugu + Hindi + Malayalam + Kannada] - 1.8GB + Rips]",
+      "url": "https://www.1tamilmv.money/index.php?/forums/topic/201423-melbourne-mates-2026-s01-ep-01-06-true-web-dl-1080p-720p-avc-tamil-telugu-hindi-malayalam-kannada-dd51-192kbps-18gb-850mb-400mb-esub/",
+      "poster": "https://pbs.twimg.com/media/HXPnji2aMAAG57b?format=jpg&name=4096x4096",
+      "firstSeenAt": "2026-11-30T11:33:44.277Z"
+    },
     {
       "title": "Prince of Mollywood",
       "year": 2026,
