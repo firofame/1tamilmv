@@ -1,6 +1,3 @@
 node_modules/
 .DS_Store
 movies.json.tmp
-_site/
-playwright-report/
-test-results/

@@ -1,8 +1,6 @@
-name: Update releases and publish Pages
+name: Update releases and notify Telegram
 
 on:
-  push:
-    branches: [main]
   schedule:
     # 02:17 and 13:17 UTC = 07:47 and 18:47 IST
     - cron: '17 2,13 * * *'
@@ -18,7 +16,7 @@ on:
         default: false
 
 concurrency:
-  group: release-publishing
+  group: release-updates
   cancel-in-progress: false
 
 permissions:
@@ -26,13 +24,10 @@ permissions:
 
 jobs:
   update:
-    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
-    outputs:
-      changed: ${{ steps.commit.outputs.changed }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -83,52 +78,3 @@ jobs:
           TELEGRAM_AUDIO: ${{ vars.TELEGRAM_AUDIO }}
           TELEGRAM_TYPE: ${{ vars.TELEGRAM_TYPE }}
         run: node notify.js --previous "$RUNNER_TEMP/previous-movies.json" --current movies.json
-
-  build:
-    needs: update
-    if: >-
-      always() && (needs.update.result == 'skipped' ||
-      (needs.update.result == 'success' && needs.update.outputs.changed == 'true'))
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pages: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - run: npm ci
-      - run: npm test && npm run check
-      - uses: actions/configure-pages@v5
-      - name: Test mobile UI
-        run: |
-          npx playwright install --with-deps chromium
-          npm run test:ui
-      - name: Prepare static site
-        run: |
-          mkdir _site
-          cp index.html styles.css app.js catalog.js movies.json _site/
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
-
-  deploy:
-    needs: build
-    if: always() && needs.build.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
