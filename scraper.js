@@ -146,6 +146,7 @@ export function parseHomepage(html, baseUrl = DEFAULT_URL) {
             continue;
           }
           releases.set(topic.id, {
+            id: topic.id,
             title: info.title,
             year: info.year,
             type: info.type,
@@ -153,7 +154,6 @@ export function parseHomepage(html, baseUrl = DEFAULT_URL) {
             sections: [section],
             releaseTitle: row.text,
             url: topic.url,
-            poster: null,
           });
         }
       }
@@ -245,70 +245,15 @@ async function fetchPage(url, fetchImpl, timeoutMs) {
   }
 }
 
-export async function scrape({
-  url = DEFAULT_URL,
-  previous,
-  concurrency = 3,
-  timeoutMs = 30_000,
-  fetchImpl = globalThis.fetch,
-} = {}) {
-  const source = new URL(url);
-  if (!['http:', 'https:'].includes(source.protocol)) throw new Error('URL must use HTTP or HTTPS.');
+/** Fetches the homepage; `source` is where it ended up after any redirect to a new domain. */
+export async function listReleases(url = DEFAULT_URL, { fetchImpl = globalThis.fetch, timeoutMs = 30_000 } = {}) {
+  if (!['http:', 'https:'].includes(new URL(url).protocol)) throw new Error('URL must use HTTP or HTTPS.');
+  const page = await fetchPage(url, fetchImpl, timeoutMs);
+  return { source: page.url, releases: parseHomepage(page.html, page.url) };
+}
 
-  const homepage = await fetchPage(source.href, fetchImpl, timeoutMs);
-  const listed = parseHomepage(homepage.html, homepage.url);
-  const idOf = (entry) => topicUrl(entry.url, entry.url).id;
-  const cached = new Map([...(previous?.movies ?? []), ...(previous?.tvShows ?? [])].map((entry) => [idOf(entry), entry]));
-  // Topics found to be Pre-DVD on their detail page stay skipped while listed.
-  const skipped = new Set(previous?.skipped ?? []);
-  const stillSkipped = listed.map(idOf).filter((id) => skipped.has(id));
-  const entries = listed.filter((entry) => !skipped.has(idOf(entry)));
-
-  // Details (poster, TV marker) are fetched once per topic and reused afterwards.
-  const toFetch = [];
-  for (const entry of entries) {
-    const saved = cached.get(idOf(entry));
-    if (!saved) {
-      toFetch.push(entry);
-    } else {
-      entry.poster = saved.poster;
-      if (saved.type === 'tv_show') entry.type = 'tv_show';
-    }
-  }
-
-  const errors = [];
-  const excluded = new Set();
-  const preDvd = [];
-  let next = 0;
-  async function worker() {
-    while (next < toFetch.length) {
-      const entry = toFetch[next++];
-      try {
-        const detail = await fetchPage(entry.url, fetchImpl, timeoutMs);
-        const info = parseDetails(detail.html, detail.url);
-        if (info.isPreDvd) {
-          excluded.add(entry);
-          preDvd.push(entry);
-          continue;
-        }
-        entry.poster = info.poster;
-        if (info.type === 'tv_show') entry.type = 'tv_show';
-      } catch (error) {
-        // Left out of this run's result, so it is retried (and announced) next time.
-        excluded.add(entry);
-        errors.push({ url: entry.url, message: error instanceof Error ? error.message : String(error) });
-      }
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(concurrency, toFetch.length) }, worker));
-  const included = entries.filter((entry) => !excluded.has(entry));
-
-  return {
-    source: homepage.url,
-    scrapedAt: new Date().toISOString(),
-    movies: included.filter((entry) => entry.type === 'movie'),
-    tvShows: included.filter((entry) => entry.type === 'tv_show'),
-    skipped: [...stillSkipped, ...preDvd.map(idOf)].sort((x, y) => Number(x) - Number(y)),
-    errors,
-  };
+/** Fetches a topic page for its poster, Pre-DVD marker and TV-show marker. */
+export async function fetchDetails(url, { fetchImpl = globalThis.fetch, timeoutMs = 30_000 } = {}) {
+  const page = await fetchPage(url, fetchImpl, timeoutMs);
+  return parseDetails(page.html, page.url);
 }

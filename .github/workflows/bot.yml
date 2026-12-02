@@ -1,0 +1,44 @@
+name: Post new releases
+
+on:
+  schedule:
+    # 02:17 and 13:17 UTC = 07:47 and 18:47 IST
+    - cron: '17 2,13 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: release-bot
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Post new releases to Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_AUDIO: ${{ vars.TELEGRAM_AUDIO }}
+          TELEGRAM_TYPE: ${{ vars.TELEGRAM_TYPE }}
+        run: node bot.js
+      # Runs even when some posts failed, so the ones that went out are not repeated.
+      - name: Save what was posted
+        if: ${{ !cancelled() }}
+        run: |
+          git diff --quiet -- state.json && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state.json
+          git commit -m "Update posted releases"
+          git push origin HEAD:main
