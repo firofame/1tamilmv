@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_URL, classifyAudio, parseDetails, parseHomepage, scrape } from '../scraper.js';
+import { DEFAULT_URL, classifyAudio, fetchDetails, listReleases, parseDetails, parseHomepage } from '../scraper.js';
 
 const topic = (id, slug = 'example') => `/index.php?/forums/topic/${id}-${slug}/`;
 const link = (id, text, slug) => `<a href="${topic(id, slug)}">${text}</a>`;
@@ -30,7 +30,7 @@ test('reads complete rows, only target sections, Malayalam audio, and merges dup
   assert.deepEqual(entries[0].sections, ['TOP RELEASES THIS WEEK', 'RECENTLY ADDED']);
   assert.equal(entries[0].url, new URL(topic(1), DEFAULT_URL).href);
   assert.equal(entries[1].type, 'tv_show');
-  assert.equal(entries[1].poster, null);
+  assert.equal(entries[1].id, '2');
   assert.equal(entries[0].dubbed, false);
   assert.deepEqual(entries[0].audioLanguages, ['Malayalam']);
   assert.equal(entries[1].dubbed, true);
@@ -160,64 +160,34 @@ function response(html, url = DEFAULT_URL, status = 200) {
   };
 }
 
-test('scrape groups entries, enriches posters, filters detail PreDVD, and limits concurrency', async () => {
-  const html = home(
-    [1, 2, 3, 4].map((id) => link(id, `Title ${id} (2026) Malayalam HD`)).join('<br>'),
-    link(1, 'Title 1 (2026) Malayalam HD'),
-  );
-  let active = 0;
-  let peak = 0;
-  const requests = [];
-  const result = await scrape({
-    concurrency: 2,
+test('lists releases from the homepage and reports where it redirected', async () => {
+  const moved = 'https://www.example-new.test/';
+  const result = await listReleases(DEFAULT_URL, {
     fetchImpl: async (url, options) => {
-      requests.push(url);
+      assert.equal(url, DEFAULT_URL);
       assert.ok(options.signal instanceof AbortSignal);
-      if (url === DEFAULT_URL) return response(html);
-      active += 1;
-      peak = Math.max(peak, active);
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      active -= 1;
-      if (url.includes('/2-')) return response(detail('Title 2 (2026) S01 Malayalam', '<img src="/poster.jpg">'), url);
-      if (url.includes('/3-')) return response(detail('Title 3 (2026) Malayalam PreDVD'), url);
-      return response(detail('A (2026) Malayalam'), url);
+      return response(home(link(1, 'A (2026) Malayalam HD'), link(2, 'B (2026) Tamil')), moved);
     },
   });
-  assert.equal(peak, 2);
-  assert.equal(requests.length, 5);
-  assert.equal(result.movies.length, 2);
-  assert.equal(result.tvShows.length, 1);
-  assert.equal(result.tvShows[0].title, 'Title 2');
-  assert.equal(result.tvShows[0].poster, `${DEFAULT_URL}poster.jpg`);
-  assert.deepEqual(result.errors, []);
-  assert.ok(!Number.isNaN(Date.parse(result.scrapedAt)));
+  assert.equal(result.source, moved);
+  assert.deepEqual(result.releases.map((release) => [release.id, release.title]), [['1', 'A']]);
 });
 
-test('reports detail HTTP/network/markup failures and leaves those topics out', async () => {
-  const result = await scrape({
-    fetchImpl: async (url) => {
-      if (url === DEFAULT_URL) return response(home(
-        [1, 2, 3].map((id) => link(id, `A ${id} (2026) Malayalam`)).join('<br>'),
-        link(99, 'Other (2026) Tamil'),
-      ));
-      if (url.includes('/1-')) return response('', url, 403);
-      if (url.includes('/2-')) throw new Error('Connection failed');
-      return response('<h1>Access denied</h1>', url);
-    },
-  });
-  assert.equal(result.movies.length, 0);
-  assert.equal(result.errors.length, 3);
-  assert.match(result.errors.map((error) => error.message).join(' '), /HTTP 403/);
-  assert.match(result.errors.map((error) => error.message).join(' '), /Connection failed/);
-  assert.match(result.errors.map((error) => error.message).join(' '), /Topic heading not found/);
+test('fetches details from a topic page and rejects blocked pages', async () => {
+  const fetchImpl = async (url) => (url.includes('/1-')
+    ? response(detail('A (2026) S01 Malayalam', '<img src="/poster.jpg">'), url)
+    : response('<h1>Access denied</h1>', url));
+  assert.deepEqual(await fetchDetails(`${DEFAULT_URL}${topic(1).slice(1)}`, { fetchImpl }),
+    { poster: `${DEFAULT_URL}poster.jpg`, isPreDvd: false, type: 'tv_show' });
+  await assert.rejects(fetchDetails(`${DEFAULT_URL}${topic(2).slice(1)}`, { fetchImpl }), /Topic heading not found/);
 });
 
 test('homepage failures, unexpected content, and non-HTTP URLs reject explicitly', async () => {
-  await assert.rejects(scrape({ fetchImpl: async () => response('', DEFAULT_URL, 503) }), /HTTP 503/);
-  await assert.rejects(scrape({ fetchImpl: async () => ({
+  await assert.rejects(listReleases(DEFAULT_URL, { fetchImpl: async () => response('', DEFAULT_URL, 503) }), /HTTP 503/);
+  await assert.rejects(listReleases(DEFAULT_URL, { fetchImpl: async () => ({
     ...response(''), headers: new Headers({ 'content-type': 'application/json' }),
   }) }), /Expected HTML/);
-  await assert.rejects(scrape({ url: 'file:///tmp/page.html' }), /HTTP or HTTPS/);
+  await assert.rejects(listReleases('file:///tmp/page.html'), /HTTP or HTTPS/);
 });
 
 test('retries transient connection resets and surfaces the network cause after exhaustion', async () => {
@@ -225,7 +195,7 @@ test('retries transient connection resets and surfaces the network cause after e
   const failure = () => new TypeError('fetch failed', {
     cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }),
   });
-  const result = await scrape({
+  await listReleases(DEFAULT_URL, {
     fetchImpl: async (url) => {
       attempts += 1;
       if (attempts === 1) throw failure();
@@ -233,9 +203,8 @@ test('retries transient connection resets and surfaces the network cause after e
     },
   });
   assert.equal(attempts, 2);
-  assert.deepEqual(result.errors, []);
   attempts = 0;
-  await assert.rejects(scrape({
+  await assert.rejects(listReleases(DEFAULT_URL, {
     fetchImpl: async () => {
       attempts += 1;
       throw failure();
