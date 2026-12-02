@@ -1,11 +1,27 @@
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { episodeLabel, safeUrl } from './catalog.js';
 
-export const SITE_URL = 'https://firofame.github.io/1tamilmv/';
 const API = 'https://api.telegram.org';
 const CAPTION_LIMIT = 1024;
 export const MAX_MESSAGES = 10;
+
+export function safeUrl(value) {
+  if (typeof value !== 'string') return null;
+  try {
+    const url = new URL(value);
+    return ['https:', 'http:'].includes(url.protocol) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+export function episodeLabel(releaseTitle = '') {
+  const match = /\bS(\d{1,3})(?:E(\d+)|\s+EP\s*[\s:(]*([\d-]+))?/i.exec(releaseTitle);
+  if (!match) return '';
+  const season = `Season ${Number(match[1])}`;
+  const episodes = match[2] ?? match[3];
+  return episodes ? `${season} / Ep ${episodes}` : season;
+}
 
 // Topic IDs survive domain moves (1tamilmv.capital -> .ceo), full URLs do not.
 export function topicId(url = '') {
@@ -35,7 +51,7 @@ export function findUpdates(previous, current, { audio = 'all', type = 'all' } =
 const escapeHtml = (value) => String(value).replace(/[&<>"]/g, (char) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char]));
 
-export function formatCaption({ kind, entry }, siteUrl = SITE_URL) {
+export function formatCaption({ kind, entry }) {
   const heading = kind === 'episodes' ? '📺 New episodes' : entry.type === 'tv_show' ? '📺 New show' : '🎬 New movie';
   const title = `${entry.title}${entry.year ? ` (${entry.year})` : ''}`;
   const audio = entry.audioLanguages?.length ? entry.audioLanguages.join(', ') : 'Malayalam';
@@ -45,24 +61,20 @@ export function formatCaption({ kind, entry }, siteUrl = SITE_URL) {
     `${entry.dubbed ? 'Dubbed' : 'Original'} · ${escapeHtml(audio)}`,
     entry.sections?.includes('TOP RELEASES THIS WEEK') && '⭐ Top release this week',
   ].filter(Boolean);
-  const links = [safeUrl(entry.url) && `<a href="${escapeHtml(safeUrl(entry.url))}">Release page</a>`,
-    `<a href="${escapeHtml(siteUrl)}">All releases</a>`].filter(Boolean).join(' · ');
+  const link = safeUrl(entry.url) ? ['', `<a href="${escapeHtml(safeUrl(entry.url))}">Release page</a>`] : [];
   const release = entry.releaseTitle ? `<i>${escapeHtml(entry.releaseTitle)}</i>` : '';
-  const caption = [...lines, '', links].join('\n');
+  const caption = [...lines, ...link].join('\n');
   // Release titles are long and optional; drop them rather than truncating HTML mid-tag.
-  const withRelease = release ? [...lines, release, '', links].join('\n') : caption;
+  const withRelease = release ? [...lines, release, ...link].join('\n') : caption;
   return withRelease.length <= CAPTION_LIMIT ? withRelease : caption;
 }
 
-export function summaryMessage(updates, siteUrl = SITE_URL) {
+export function summaryMessage(updates) {
   const names = updates.map(({ entry }) => `• ${escapeHtml(entry.title)}${entry.year ? ` (${entry.year})` : ''}`);
-  return [`<b>…and ${updates.length} more</b>`, ...names.slice(0, 40), ...(names.length > 40 ? ['…'] : []),
-    '', `<a href="${escapeHtml(siteUrl)}">All releases</a>`].join('\n');
+  return [`<b>…and ${updates.length} more</b>`, ...names.slice(0, 40), ...(names.length > 40 ? ['…'] : [])].join('\n');
 }
 
-export function testMessage(siteUrl = SITE_URL) {
-  return `✅ <b>Test message</b>\nThe bot can post here. New releases will appear automatically.\n\n<a href="${escapeHtml(siteUrl)}">All releases</a>`;
-}
+export const TEST_MESSAGE = '✅ <b>Test message</b>\nThe bot can post here. New releases will appear automatically.';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -87,14 +99,14 @@ export async function callTelegram(method, body, { token, fetchImpl = globalThis
 }
 
 export async function sendUpdates(updates, {
-  token, chatId, siteUrl = SITE_URL, fetchImpl = globalThis.fetch, wait = sleep, max = MAX_MESSAGES,
+  token, chatId, fetchImpl = globalThis.fetch, wait = sleep, max = MAX_MESSAGES,
 }) {
   const options = { token, fetchImpl, wait };
   const shown = updates.length > max ? updates.slice(0, max - 1) : updates;
   const failures = [];
   for (const [index, update] of shown.entries()) {
     if (index) await wait(1100); // stay under Telegram's per-chat rate limit
-    const caption = formatCaption(update, siteUrl);
+    const caption = formatCaption(update);
     const poster = safeUrl(update.entry.poster);
     try {
       if (poster) {
@@ -115,7 +127,7 @@ export async function sendUpdates(updates, {
   if (shown.length < updates.length) {
     await wait(1100);
     await callTelegram('sendMessage', {
-      chat_id: chatId, text: summaryMessage(updates.slice(shown.length), siteUrl), parse_mode: 'HTML',
+      chat_id: chatId, text: summaryMessage(updates.slice(shown.length)), parse_mode: 'HTML',
       link_preview_options: { is_disabled: true },
     }, options);
   }
@@ -143,7 +155,7 @@ if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file:').hre
     const chatId = process.env.TELEGRAM_CHAT_ID;
     if (values.test) {
       if (!token || !chatId) throw new Error('Test message not sent: TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID secrets are both required.');
-      await callTelegram('sendMessage', { chat_id: chatId, text: testMessage(process.env.SITE_URL || SITE_URL), parse_mode: 'HTML' }, { token });
+      await callTelegram('sendMessage', { chat_id: chatId, text: TEST_MESSAGE, parse_mode: 'HTML' }, { token });
       console.log('Telegram test message sent.');
     } else if (!values['dry-run'] && (!token || !chatId)) {
       console.log('TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is not set; skipping Telegram notifications.');
@@ -155,13 +167,12 @@ if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file:').hre
         audio: choice(process.env.TELEGRAM_AUDIO, ['all', 'original', 'dubbed'], 'TELEGRAM_AUDIO'),
         type: choice(process.env.TELEGRAM_TYPE, ['all', 'movie', 'tv_show'], 'TELEGRAM_TYPE'),
       });
-      const siteUrl = process.env.SITE_URL || SITE_URL;
       if (!updates.length) {
         console.log('No new releases to announce.');
       } else if (values['dry-run']) {
-        for (const update of updates) console.log(`${formatCaption(update, siteUrl)}\n---`);
+        for (const update of updates) console.log(`${formatCaption(update)}\n---`);
       } else {
-        const { sent, summarized } = await sendUpdates(updates, { token, chatId, siteUrl });
+        const { sent, summarized } = await sendUpdates(updates, { token, chatId });
         console.log(`Sent ${sent} Telegram message(s)${summarized ? `, summarized ${summarized} more` : ''}.`);
       }
     }

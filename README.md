@@ -1,10 +1,9 @@
 # Malayalam release scraper
 
-**Website:** <https://firofame.github.io/1tamilmv/>  
-**Repository:** <https://github.com/firofame/1tamilmv>
-
 Node.js + Cheerio scraper for **TOP RELEASES THIS WEEK** and **RECENTLY
-ADDED** at <https://www.1tamilmv.capital/>. Requires Node.js 20.19 or newer.
+ADDED** at <https://www.1tamilmv.capital/>. New releases are posted to a
+Telegram chat by a scheduled GitHub Actions workflow. Requires Node.js 20.19
+or newer.
 
 ## Run
 
@@ -99,37 +98,9 @@ const result = await scrape();
 console.log(JSON.stringify(result, null, 2));
 ```
 
-## Mobile website
+## Automatic updates
 
-The GitHub Pages site is a lightweight static page: no framework, build step,
-tracking, or external fonts. It reads `movies.json` from the same directory.
-It has a compact header, two-column poster cards, 44px touch targets, search,
-movie/TV filters, episode labels, lazy-loaded posters, and explicit loading,
-empty, stale-data, and error states. Weekly top picks lead a single combined
-list, followed by recently added titles; entries in both sections appear only
-once. Top picks retain their badges, and update timestamps sit in the footer
-to keep the cards close to the top of the screen. Supported image hosts serve smaller
-mobile-sized artwork; original poster URLs remain unchanged in the JSON.
-Audio filters separate original from dubbed releases, and cards label both.
-The layout is designed for 320-430px
-mobile screens; wider screens retain a phone-width layout.
-
-Serve locally (do not open the HTML directly as a file):
-
-```sh
-python3 -m http.server 4187 --bind 127.0.0.1
-```
-
-Open <http://127.0.0.1:4187/>. Stop the local server before running mobile browser tests:
-
-```sh
-npx playwright install chromium
-npm run test:ui
-```
-
-## Automatic updates and deployment
-
-[The GitHub Actions workflow](.github/workflows/publish.yml) runs twice a
+[The GitHub Actions workflow](.github/workflows/update.yml) runs twice a
 day, at **02:17** and **13:17** UTC (07:47 and 18:47 IST). It checks **RECENTLY
 ADDED** each run and refreshes **TOP RELEASES THIS WEEK** on the first
 successful run of each new UTC date (normally the 02:17 UTC run). Change the
@@ -153,17 +124,14 @@ The updater:
 - Writes JSON atomically only when data changes or the daily top refresh
   occurs. Any fetch/parse failure preserves the last known good file and
   fails the workflow visibly instead of publishing partial data.
-- Commits changed JSON and deploys Pages in the **same workflow**. This is
-  necessary because commits made with `GITHUB_TOKEN` do not start another
-  push-triggered workflow.
+- Commits changed JSON. `movies.json` is the bot's memory of what it has
+  already announced, so it stays in the repository.
 
-Pushes to `main` also deploy the site. To refresh immediately, run the
-**Update releases and publish Pages** workflow manually in GitHub Actions;
-the `refresh_top` option defaults to true.
+To refresh immediately, run the **Update releases and notify Telegram**
+workflow manually in GitHub Actions; the `refresh_top` option defaults to true.
 
-No scraper secrets are required. In repository settings, Pages must use
-**GitHub Actions** as its source, and Actions must be allowed to write
-repository contents. GitHub disables scheduled workflows in public
+No scraper secrets are required. Actions must be allowed to write repository
+contents. GitHub disables scheduled workflows in public
 repositories after 60 days without repository activity; re-enable the
 workflow if that occurs. No-change checks intentionally create no commits.
 
@@ -171,11 +139,11 @@ workflow if that occurs. No-change checks intentionally create no commits.
 
 After each update that changes `movies.json`, the workflow posts new releases
 to Telegram: one message per new topic (poster, title, year, original/dubbed,
-audio languages, top-pick badge, links), plus TV shows whose episode range
+audio languages, top-pick badge, release link), plus TV shows whose episode range
 moved. Topics are matched by topic ID, so a domain change does not re-announce
 everything. More than 10 updates in one run are sent as 9 messages plus a
 summary list. A Telegram failure is reported in the job log but never blocks
-the data commit or the Pages deploy.
+the data commit.
 
 Setup:
 

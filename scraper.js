@@ -1,6 +1,5 @@
 import { load } from 'cheerio';
 import { setTimeout as delay } from 'node:timers/promises';
-import { classifyAudio } from './catalog.js';
 
 export const DEFAULT_URL = 'https://www.1tamilmv.capital/';
 export const SECTIONS = ['TOP RELEASES THIS WEEK', 'RECENTLY ADDED'];
@@ -9,6 +8,38 @@ const PRE_DVD = /\bpre[\s._-]*dvd\b/i;
 const MALAYALAM = /\b(?:malayalam|mal)\b/i;
 const TV_SHOW = /\b(?:s\d{1,3}(?:e\d+)?|season\s*\d+|ep(?:isodes?)?[\s.:(-]*\d+|tv\s*(?:show|series)|web\s*series)\b/i;
 const BLOCKS = new Set(['p', 'div', 'li', 'section', 'article']);
+const AUDIO_LANGUAGES = new Map([
+  ['TAM', 'Tamil'], ['TAMIL', 'Tamil'],
+  ['TEL', 'Telugu'], ['TELUGU', 'Telugu'],
+  ['HIN', 'Hindi'], ['HINDI', 'Hindi'],
+  ['MAL', 'Malayalam'], ['MALAYALAM', 'Malayalam'],
+  ['KAN', 'Kannada'], ['KANNADA', 'Kannada'],
+  ['ENG', 'English'], ['ENGLISH', 'English'],
+  ['DUT', 'Dutch'], ['DUTCH', 'Dutch'],
+]);
+const LANGUAGE_TOKEN = /\b(TAM|TAMIL|TEL|TELUGU|HIN|HINDI|MAL|MALAYALAM|KAN|KANNADA|ENG|ENGLISH|DUT|DUTCH)\b/gi;
+const AUDIO_GROUP = /\([^()]*\)|\[[^\[\]]*\]/g;
+
+// The site never labels a release "dubbed". It puts the original language right
+// after the year ("Title (2026) Malayalam HD"), but lists audio tracks inside a
+// bracketed group ("[HIN + MAL + KAN]" / "(TAM + TEL + HIN + MAL)"). Only the
+// latter means a Malayalam dub; "Malayalam" inside a list is a dub too.
+export function classifyAudio(releaseTitle = '') {
+  const year = /\((?:19|20)\d{2}(?:\s*[-\u2013\u2014]\s*(?:19|20)\d{2})?\)/.exec(releaseTitle);
+  const description = year ? releaseTitle.slice(year.index + year[0].length) : releaseTitle;
+  const audioLanguages = [];
+  let dubbed = false;
+  for (const group of description.matchAll(AUDIO_GROUP)) {
+    for (const match of group[0].matchAll(LANGUAGE_TOKEN)) {
+      dubbed = true;
+      const language = AUDIO_LANGUAGES.get(match[1].toUpperCase());
+      if (!audioLanguages.includes(language)) audioLanguages.push(language);
+    }
+  }
+  if (!audioLanguages.length && /\bMalayalam\b/i.test(description)) audioLanguages.push('Malayalam');
+  return { dubbed, audioLanguages };
+}
+
 const TRANSIENT_NETWORK_ERRORS = new Set([
   'ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ECONNREFUSED',
   'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT',

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import test from 'node:test';
-import { DEFAULT_URL, parseDetails, parseHomepage, scrape } from '../scraper.js';
+import { DEFAULT_URL, classifyAudio, parseDetails, parseHomepage, scrape } from '../scraper.js';
 
 const topic = (id, slug = 'example') => `/index.php?/forums/topic/${id}-${slug}/`;
 const link = (id, text, slug) => `<a href="${topic(id, slug)}">${text}</a>`;
@@ -260,4 +260,20 @@ test('CLI exposes help and rejects unknown arguments with a nonzero exit', async
     assert.match(error.stderr, /Unknown option/);
     return true;
   });
+});
+
+test('classifies dubbed audio only when languages appear inside a bracketed list', () => {
+  assert.deepEqual(classifyAudio('Chiram (2026) Malayalam UHD + ESub - [4K - (DD+5.1) - 5.7GB]'), {
+    dubbed: false, audioLanguages: ['Malayalam'],
+  });
+  assert.deepEqual(classifyAudio('418 (2026) UHD + ESub - [4K - [HIN + MAL + KAN] - 20GB]'), {
+    dubbed: true, audioLanguages: ['Hindi', 'Malayalam', 'Kannada'],
+  });
+  assert.deepEqual(classifyAudio('Madden (2026) (HD + Org Auds) - [1080p - (TAM + TEL + HIN + MAL + KAN + ENG)]'), {
+    dubbed: true, audioLanguages: ['Tamil', 'Telugu', 'Hindi', 'Malayalam', 'Kannada', 'English'],
+  });
+  assert.deepEqual(classifyAudio('Daayra (2026) UHD + ESub - [4K - [Hindi + Malayalam] - 6GB]'), {
+    dubbed: true, audioLanguages: ['Hindi', 'Malayalam'],
+  });
+  assert.deepEqual(classifyAudio('Undated Malayalam HD'), { dubbed: false, audioLanguages: ['Malayalam'] });
 });

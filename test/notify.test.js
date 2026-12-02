@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { findUpdates, formatCaption, sendUpdates, testMessage, topicId } from '../notify.js';
+import { episodeLabel, findUpdates, formatCaption, safeUrl, sendUpdates, topicId } from '../notify.js';
 
 const url = (id, domain = 'capital') => `https://www.1tamilmv.${domain}/index.php?/forums/topic/${id}-example/`;
 const movie = (id, extra = {}) => ({
@@ -72,6 +72,16 @@ test('errors never contain the bot token', async () => {
     (error) => !error.message.includes('SECRET123') && /Unauthorized/.test(error.message));
 });
 
-test('test message links to the site', () => {
-  assert.match(testMessage('https://example.com/?a=1&b=2'), /href="https:\/\/example\.com\/\?a=1&amp;b=2"/);
+test('extracts episode labels without assuming every entry is episodic', () => {
+  assert.equal(episodeLabel('Show (2026) S010 EP31 HD'), 'Season 10 / Ep 31');
+  assert.equal(episodeLabel('Show (2026) S01 EP (01-08)'), 'Season 1 / Ep 01-08');
+  assert.equal(episodeLabel('Show (2026) S02E03'), 'Season 2 / Ep 03');
+  assert.equal(episodeLabel('Movie (2026) HD'), '');
+});
+
+test('accepts only http(s) URLs', () => {
+  assert.equal(safeUrl('https://example.com/poster.jpg'), 'https://example.com/poster.jpg');
+  assert.equal(safeUrl('javascript:alert(1)'), null);
+  assert.equal(safeUrl('file:///etc/passwd'), null);
+  assert.equal(safeUrl(undefined), null);
 });
