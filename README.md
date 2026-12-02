@@ -1,140 +1,61 @@
-# Malayalam release scraper
+# Malayalam release bot
 
-Node.js + Cheerio scraper for **TOP RELEASES THIS WEEK** and **RECENTLY
-ADDED** at <https://www.1tamilmv.money/>. New releases are posted to a
-Telegram chat by a scheduled GitHub Actions workflow. Requires Node.js 20.19
-or newer.
+Posts new Malayalam releases from **TOP RELEASES THIS WEEK** and **RECENTLY
+ADDED** at <https://www.1tamilmv.money/> to a Telegram chat. A GitHub Actions
+workflow scrapes the homepage twice a day and announces what is new.
+Requires Node.js 20.19 or newer.
 
-## Run
+## Run locally
 
 ```sh
 npm install
-npm run scrape -- --output movies.json
-```
-
-For JSON on stdout (without npm's script banner):
-
-```sh
-node cli.js > movies.json
-```
-
-Optional arguments:
-
-```sh
-node cli.js --url https://www.1tamilmv.money/ --concurrency 3 --output movies.json
+npm run update
 npm test
-npm run check
 ```
 
-Only topic pages are fetched. The scraper does not download videos, torrents,
-or poster image files; `poster` is an image URL from the detail page.
+`npm run update` updates `movies.json` (or creates it with a full scrape if it
+is missing). `--url <address>` overrides the starting address. Only topic
+pages are fetched; nothing is downloaded.
 
-## Output
+## How it works
 
-```json
-{
-  "source": "https://www.1tamilmv.money/",
-  "scrapedAt": "2026-10-07T14:00:00.000Z",
-  "movies": [
-    {
-      "title": "Example Movie",
-      "year": 2026,
-      "type": "movie",
-      "language": "Malayalam",
-      "dubbed": false,
-      "audioLanguages": ["Malayalam"],
-      "sections": ["RECENTLY ADDED"],
-      "releaseTitle": "Example Movie (2026) Malayalam HD - [1080p]",
-      "url": "https://www.1tamilmv.money/index.php?/forums/topic/123-example/",
-      "poster": "https://example.com/poster.jpg"
-    }
-  ],
-  "tvShows": [],
-  "skipped": [],
-  "errors": []
-}
-```
+- **Homepage:** reads the two named sections, reconstructing rows across
+  nested formatting and line breaks. Keeps entries with Malayalam audio
+  (`Malayalam` or `MAL`), including multilingual dubs. Skips `PreDVD`,
+  `Pre-DVD` and `Pre DVD` releases. Entries are matched by topic ID, so the
+  same topic in both sections appears once.
+- **Original or dubbed:** a language inside a bracketed list (`[HIN + MAL + KAN]`)
+  marks a dubbed track; a standalone language after the year
+  (`Title (2026) Malayalam HD`) marks the original. This is a heuristic.
+- **Movie or TV show:** season/episode and TV/web-series markers in the
+  listing or topic title mean a TV show. `year` is `null` when absent.
+- **Detail pages:** fetched once per new topic (three at a time, 30-second
+  timeout, two retries on transient network errors) for the poster and to
+  confirm the type. The poster is the best image in the original post,
+  preferring known poster hosts and portrait images, with `og:image` as a
+  fallback; it is `null` if nothing suitable exists. Topics whose page title
+  reveals a Pre-DVD release are listed in `skipped` and not fetched again
+  while they stay on the homepage.
+- **Saving:** each run is a snapshot of the homepage, so releases that drop
+  off are removed. `movies.json` is only rewritten when something changed.
+  If a new topic's page fails (for example a deleted topic returning 404), that
+  topic is left out with a warning and retried next run, so one bad topic never
+  blocks the rest. A homepage failure fails the run and leaves the file as is.
+- **Domain moves:** each run starts from the `source` saved in `movies.json`
+  (where the homepage last redirected to), so redirects to a new domain are
+  followed automatically. If an old domain dies without redirecting, edit
+  `source` or pass `--url`.
 
-- Includes entries advertising **Malayalam audio**, including multilingual
-  releases with `MAL`. This is not a filter for original production language:
-  the homepage does not reliably provide that information.
-- Adds `dubbed` and `audioLanguages` from the release title. A language named
-  inside a bracketed group (`[HIN + MAL + KAN]`, `(TAM + TEL + HIN + MAL)`) marks
-  a dubbed audio track, even when spelled `Malayalam`. A standalone language
-  after the year (`Title (2026) Malayalam HD`) marks the original. Spot checks
-  against Wikipedia agree, but this is a heuristic, not a database lookup.
-- Reconstructs full rows across nested formatting and line breaks, including
-  titles outside quality links. Reads only the two named section containers.
-- Excludes `PreDVD`, `Pre-DVD`, and `Pre DVD` in row text, topic URLs, or
-  detail-page titles. Topic IDs excluded by their detail-page title are listed
-  in `skipped`, so updates do not fetch them again while they stay listed.
-- Deduplicates by topic ID, merging section membership. Different release
-  topics for the same title remain separate.
-- Uses season/episode and TV/web-series markers in listing/detail titles to
-  classify TV shows; otherwise classifies as a movie. This is a heuristic,
-  not an external movie database lookup. `year` is `null` when absent; for a
-  year range (such as a movie collection), it is the first year.
-- Looks for artwork in the **original post**, preferring known poster hosts,
-  poster/cover labels, and portrait images. Ignores small images, known site
-  graphics, screenshots, and reply images. Uses `og:image` as a fallback.
-  Poster selection is heuristic; `poster` is `null` if no suitable image exists.
-- Fetches up to three detail pages concurrently by default (maximum ten),
-  with a 30-second timeout per request. Transient network errors are retried
-  at most twice, with 0.5-second and 1-second backoff. HTTP/access-control
-  failures are not retried.
-- Homepage HTTP/structure errors fail the command. Detail-page failures retain
-  the listing with `poster: null`, appear in `errors` and stderr, and produce
-  exit code **1** after writing the partial JSON. Missing posters alone are
-  not errors. Successful runs exit **0**.
-
-The site may move domains, change markup, or block automated requests. The
-updater follows redirects to a new domain on its own. If the old domain stops
-working without redirecting, change `source` in `movies.json` (or pass
-`--url`). This tool does not bypass access controls. Respect the site's terms,
+This tool does not bypass access controls. Respect the site's terms,
 applicable laws, and request limits.
-
-## JavaScript API
-
-```js
-import { scrape } from './scraper.js';
-
-const result = await scrape();
-console.log(JSON.stringify(result, null, 2));
-```
 
 ## Automatic updates
 
-[The GitHub Actions workflow](.github/workflows/update.yml) runs twice a
-day, at **02:17** and **13:17** UTC (07:47 and 18:47 IST). It checks **RECENTLY
-ADDED** each run and refreshes **TOP RELEASES THIS WEEK** on the first
-successful run of each new UTC date (normally the 02:17 UTC run). Change the
-`cron` line in the workflow to run more or less often. GitHub may delay scheduled jobs.
-
-```sh
-npm run update
-npm run update -- --refresh-top
-```
-
-The updater:
-
-- Starts from the `source` saved in `movies.json` (the address the homepage
-  last redirected to), so domain moves are followed without code changes.
-- Fetches the homepage, reuses detail data by topic ID, and fetches detail
-  pages only for new entries or previously failed details. Known absent
-  posters are cached too; episode/listing text still updates every run.
-- Keeps yesterday's top membership between daily refreshes. Each refreshed
-  section is a current snapshot, so vanished listings are removed rather
-  than accumulated forever.
-- Records `firstSeenAt` per entry and `topUpdatedAt` for the weekly section.
-  A fresh full scrape resets these incremental metadata fields.
-- Writes JSON atomically only when data changes or the daily top refresh
-  occurs. Any fetch/parse failure preserves the last known good file and
-  fails the workflow visibly instead of publishing partial data.
-- Commits changed JSON. `movies.json` is the bot's memory of what it has
-  already announced, so it stays in the repository.
-
-To refresh immediately, run the **Update releases and notify Telegram**
-workflow manually in GitHub Actions; the `refresh_top` option defaults to true.
+[The GitHub Actions workflow](.github/workflows/update.yml) runs at
+**02:17** and **13:17** UTC (07:47 and 18:47 IST); change the `cron` line to
+run more or less often. It updates and commits `movies.json` (the bot's memory
+of what it has announced), then posts to Telegram. Run the **Update releases
+and notify Telegram** workflow manually to update immediately.
 
 Tests run in a separate **Test** workflow on pushes to `main` and on pull
 requests, not on every scheduled update.

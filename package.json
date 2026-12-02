@@ -8,11 +8,10 @@
     "node": ">=20.19.0"
   },
   "scripts": {
-    "scrape": "node cli.js",
     "update": "node update.js",
     "notify": "node notify.js",
     "test": "node --test test/*.test.js",
-    "check": "node --check scraper.js && node --check cli.js && node --check update.js && node --check notify.js"
+    "check": "node --check scraper.js && node --check update.js && node --check notify.js"
   },
   "dependencies": {
     "cheerio": "1.1.2"

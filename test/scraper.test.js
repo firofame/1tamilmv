@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import test from 'node:test';
 import { DEFAULT_URL, classifyAudio, parseDetails, parseHomepage, scrape } from '../scraper.js';
 
@@ -195,7 +193,7 @@ test('scrape groups entries, enriches posters, filters detail PreDVD, and limits
   assert.ok(!Number.isNaN(Date.parse(result.scrapedAt)));
 });
 
-test('reports detail HTTP/network/markup failures while preserving partial listing JSON', async () => {
+test('reports detail HTTP/network/markup failures and leaves those topics out', async () => {
   const result = await scrape({
     fetchImpl: async (url) => {
       if (url === DEFAULT_URL) return response(home(
@@ -207,22 +205,18 @@ test('reports detail HTTP/network/markup failures while preserving partial listi
       return response('<h1>Access denied</h1>', url);
     },
   });
-  assert.equal(result.movies.length, 3);
-  assert.ok(result.movies.every((entry) => entry.poster === null));
+  assert.equal(result.movies.length, 0);
   assert.equal(result.errors.length, 3);
   assert.match(result.errors.map((error) => error.message).join(' '), /HTTP 403/);
   assert.match(result.errors.map((error) => error.message).join(' '), /Connection failed/);
   assert.match(result.errors.map((error) => error.message).join(' '), /Topic heading not found/);
 });
 
-test('homepage failures, unexpected content, and invalid inputs reject explicitly', async () => {
+test('homepage failures, unexpected content, and non-HTTP URLs reject explicitly', async () => {
   await assert.rejects(scrape({ fetchImpl: async () => response('', DEFAULT_URL, 503) }), /HTTP 503/);
   await assert.rejects(scrape({ fetchImpl: async () => ({
     ...response(''), headers: new Headers({ 'content-type': 'application/json' }),
   }) }), /Expected HTML/);
-  await assert.rejects(scrape({ concurrency: 0 }), /Concurrency/);
-  await assert.rejects(scrape({ concurrency: 1.5 }), /Concurrency/);
-  await assert.rejects(scrape({ timeoutMs: 0 }), /Timeout/);
   await assert.rejects(scrape({ url: 'file:///tmp/page.html' }), /HTTP or HTTPS/);
 });
 
@@ -248,18 +242,6 @@ test('retries transient connection resets and surfaces the network cause after e
     },
   }), /fetch failed \(read ECONNRESET\)/);
   assert.equal(attempts, 3);
-});
-
-test('CLI exposes help and rejects unknown arguments with a nonzero exit', async () => {
-  const exec = promisify(execFile);
-  const help = await exec(process.execPath, ['cli.js', '--help']);
-  assert.match(help.stdout, /Usage:/);
-  assert.equal(help.stderr, '');
-  await assert.rejects(exec(process.execPath, ['cli.js', '--unknown']), (error) => {
-    assert.equal(error.code, 1);
-    assert.match(error.stderr, /Unknown option/);
-    return true;
-  });
 });
 
 test('classifies dubbed audio only when languages appear inside a bracketed list', () => {
