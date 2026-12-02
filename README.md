@@ -1,7 +1,7 @@
 # Malayalam release scraper
 
 Node.js + Cheerio scraper for **TOP RELEASES THIS WEEK** and **RECENTLY
-ADDED** at <https://www.1tamilmv.capital/>. New releases are posted to a
+ADDED** at <https://www.1tamilmv.money/>. New releases are posted to a
 Telegram chat by a scheduled GitHub Actions workflow. Requires Node.js 20.19
 or newer.
 
@@ -21,7 +21,7 @@ node cli.js > movies.json
 Optional arguments:
 
 ```sh
-node cli.js --url https://www.1tamilmv.capital/ --concurrency 3 --output movies.json
+node cli.js --url https://www.1tamilmv.money/ --concurrency 3 --output movies.json
 npm test
 npm run check
 ```
@@ -33,7 +33,7 @@ or poster image files; `poster` is an image URL from the detail page.
 
 ```json
 {
-  "source": "https://www.1tamilmv.capital/",
+  "source": "https://www.1tamilmv.money/",
   "scrapedAt": "2026-10-07T14:00:00.000Z",
   "movies": [
     {
@@ -45,11 +45,12 @@ or poster image files; `poster` is an image URL from the detail page.
       "audioLanguages": ["Malayalam"],
       "sections": ["RECENTLY ADDED"],
       "releaseTitle": "Example Movie (2026) Malayalam HD - [1080p]",
-      "url": "https://www.1tamilmv.capital/index.php?/forums/topic/123-example/",
+      "url": "https://www.1tamilmv.money/index.php?/forums/topic/123-example/",
       "poster": "https://example.com/poster.jpg"
     }
   ],
   "tvShows": [],
+  "skipped": [],
   "errors": []
 }
 ```
@@ -65,7 +66,8 @@ or poster image files; `poster` is an image URL from the detail page.
 - Reconstructs full rows across nested formatting and line breaks, including
   titles outside quality links. Reads only the two named section containers.
 - Excludes `PreDVD`, `Pre-DVD`, and `Pre DVD` in row text, topic URLs, or
-  detail-page titles.
+  detail-page titles. Topic IDs excluded by their detail-page title are listed
+  in `skipped`, so updates do not fetch them again while they stay listed.
 - Deduplicates by topic ID, merging section membership. Different release
   topics for the same title remain separate.
 - Uses season/episode and TV/web-series markers in listing/detail titles to
@@ -85,9 +87,11 @@ or poster image files; `poster` is an image URL from the detail page.
   exit code **1** after writing the partial JSON. Missing posters alone are
   not errors. Successful runs exit **0**.
 
-The site may move domains, change markup, or block automated requests. Use
-`--url` for a new domain; this tool does not bypass access controls. Respect
-the site's terms, applicable laws, and request limits.
+The site may move domains, change markup, or block automated requests. The
+updater follows redirects to a new domain on its own. If the old domain stops
+working without redirecting, change `source` in `movies.json` (or pass
+`--url`). This tool does not bypass access controls. Respect the site's terms,
+applicable laws, and request limits.
 
 ## JavaScript API
 
@@ -113,6 +117,8 @@ npm run update -- --refresh-top
 
 The updater:
 
+- Starts from the `source` saved in `movies.json` (the address the homepage
+  last redirected to), so domain moves are followed without code changes.
 - Fetches the homepage, reuses detail data by topic ID, and fetches detail
   pages only for new entries or previously failed details. Known absent
   posters are cached too; episode/listing text still updates every run.
@@ -129,6 +135,9 @@ The updater:
 
 To refresh immediately, run the **Update releases and notify Telegram**
 workflow manually in GitHub Actions; the `refresh_top` option defaults to true.
+
+Tests run in a separate **Test** workflow on pushes to `main` and on pull
+requests, not on every scheduled update.
 
 No scraper secrets are required. Actions must be allowed to write repository
 contents. GitHub disables scheduled workflows in public

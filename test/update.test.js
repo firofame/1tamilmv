@@ -146,3 +146,42 @@ test('updates are persisted atomically and never overwrite an existing temporary
   await assert.rejects(updateFile({ output, refreshTop: true, fetchImpl }), { code: 'EEXIST' });
   assert.equal(await readFile(`${output}.tmp`, 'utf8'), 'another writer');
 });
+
+test('topics found to be Pre-DVD are remembered and not fetched again while listed', async () => {
+  const saved = previous();
+  const requests = [];
+  const fetchImpl = async (address) => {
+    requests.push(address);
+    if (address === DEFAULT_URL) return response(home(row(1), `${row(2)}<br>${row(3)}`));
+    return response('<h1 class="ipsType_pageTitle">Title 3 (2026) Malayalam PreDVD</h1>', address);
+  };
+  const first = await scrape({ previous: saved, refreshTop: false, fetchImpl });
+  assert.deepEqual(requests, [DEFAULT_URL, url(3)]);
+  assert.deepEqual(first.skipped, ['3']);
+  assert.equal(first.movies.length, 2);
+  requests.length = 0;
+  const second = await scrape({ previous: first, refreshTop: false, fetchImpl });
+  assert.deepEqual(requests, [DEFAULT_URL]);
+  assert.deepEqual(second.skipped, ['3']);
+  const gone = await scrape({
+    previous: second, refreshTop: false, fetchImpl: async () => response(home(row(1), row(2))),
+  });
+  assert.deepEqual(gone.skipped, []);
+});
+
+test('updates start from the last saved source so domain moves are followed', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'release-update-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const output = join(directory, 'movies.json');
+  const moved = 'https://www.example-new.test/';
+  await writeFile(output, JSON.stringify({ ...previous(), source: moved }));
+  const requests = [];
+  await updateFile({
+    output,
+    fetchImpl: async (address) => {
+      requests.push(address);
+      return response(home(row(1), row(2)), address);
+    },
+  }).catch(() => {}); // the fixture's topic links are on the old domain; only the first request matters
+  assert.equal(requests[0], moved);
+});

@@ -1,7 +1,7 @@
 import { load } from 'cheerio';
 import { setTimeout as delay } from 'node:timers/promises';
 
-export const DEFAULT_URL = 'https://www.1tamilmv.capital/';
+export const DEFAULT_URL = 'https://www.1tamilmv.money/';
 export const SECTIONS = ['TOP RELEASES THIS WEEK', 'RECENTLY ADDED'];
 
 const PRE_DVD = /\bpre[\s._-]*dvd\b/i;
@@ -260,36 +260,42 @@ export async function scrape({
     throw new Error('Concurrency must be an integer between 1 and 10.');
   }
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1) throw new Error('Timeout must be a positive integer.');
-  if (previous && (!Array.isArray(previous.movies) || !Array.isArray(previous.tvShows) || !Array.isArray(previous.errors))) {
-    throw new Error('Previous data must contain movies, tvShows, and errors arrays.');
+  if (previous && (!Array.isArray(previous.movies) || !Array.isArray(previous.tvShows) || !Array.isArray(previous.errors)
+    || (previous.skipped !== undefined && !Array.isArray(previous.skipped)))) {
+    throw new Error('Previous data must contain movies, tvShows, and errors arrays (and skipped, if present, must be an array).');
   }
 
   const homepage = await fetchPage(source.href, fetchImpl, timeoutMs);
-  const current = parseHomepage(homepage.html, homepage.url);
+  const listed = parseHomepage(homepage.html, homepage.url);
   const now = new Date().toISOString();
-  const cached = new Map((previous ? [...previous.movies, ...previous.tvShows] : [])
-    .map((entry) => [topicUrl(entry.url, entry.url).id, entry]));
-  const failed = new Set((previous?.errors ?? []).map((error) => topicUrl(error.url, error.url).id));
+  const idOf = (entry) => topicUrl(entry.url, entry.url).id;
+  const cached = new Map((previous ? [...previous.movies, ...previous.tvShows] : []).map((entry) => [idOf(entry), entry]));
+  const failed = new Set((previous?.errors ?? []).map(idOf));
+  const skipped = new Set(previous?.skipped ?? []);
+  const [TOP] = SECTIONS;
+  const keepTop = Boolean(previous) && !refreshTop;
+
+  // Between daily refreshes, top picks come from the previous run; only the
+  // other sections are taken from the live homepage.
   const entriesById = new Map();
-  if (previous && !refreshTop) {
+  if (keepTop) {
     for (const [id, entry] of cached) {
-      if (entry.sections.includes(SECTIONS[0])) entriesById.set(id, { ...entry, sections: [SECTIONS[0]] });
+      if (entry.sections.includes(TOP)) entriesById.set(id, { ...entry, sections: [TOP] });
     }
   }
-  for (const entry of current) {
-    if (previous && !refreshTop) {
-      entry.sections = entry.sections.filter((section) => section !== SECTIONS[0]);
-      if (!entry.sections.length) continue;
-    }
-    const id = topicUrl(entry.url, entry.url).id;
-    if (previous && !refreshTop && entriesById.has(id)) {
-      entry.sections.unshift(SECTIONS[0]);
-    }
+  for (const entry of listed) {
+    const id = idOf(entry);
+    const live = keepTop ? entry.sections.filter((section) => section !== TOP) : entry.sections;
+    if (!live.length) continue;
+    entry.sections = [...(entriesById.get(id)?.sections ?? []), ...live];
     entriesById.set(id, entry);
   }
-  const entries = [...entriesById.values()];
+
+  // Topics found to be Pre-DVD on their detail page stay skipped while listed.
+  const stillSkipped = [...entriesById.keys()].filter((id) => skipped.has(id));
+  const entries = [...entriesById].filter(([id]) => !skipped.has(id)).map(([, entry]) => entry);
   for (const entry of entries) {
-    const saved = cached.get(topicUrl(entry.url, entry.url).id);
+    const saved = cached.get(idOf(entry));
     if (previous) entry.firstSeenAt = saved?.firstSeenAt ?? (saved ? previous.scrapedAt : now);
     if (saved) {
       entry.poster = saved.poster;
@@ -299,14 +305,14 @@ export async function scrape({
     // the audio classification too.
     Object.assign(entry, classifyAudio(entry.releaseTitle));
   }
+
+  const toFetch = entries.filter((entry) => !cached.has(idOf(entry)) || failed.has(idOf(entry)));
   const errors = [];
   const excluded = new Set();
   let next = 0;
   async function worker() {
-    while (next < entries.length) {
-      const entry = entries[next++];
-      const id = topicUrl(entry.url, entry.url).id;
-      if (cached.has(id) && !failed.has(id)) continue;
+    while (next < toFetch.length) {
+      const entry = toFetch[next++];
       try {
         const detail = await fetchPage(entry.url, fetchImpl, timeoutMs);
         const info = parseDetails(detail.html, detail.url);
@@ -324,8 +330,9 @@ export async function scrape({
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(concurrency, entries.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(concurrency, toFetch.length) }, worker));
   const included = entries.filter((entry) => !excluded.has(entry));
+  const skippedIds = [...stillSkipped, ...[...excluded].map(idOf)].sort((x, y) => Number(x) - Number(y));
 
   return {
     source: homepage.url,
@@ -333,6 +340,7 @@ export async function scrape({
     ...(previous ? { topUpdatedAt: refreshTop ? now : previous.topUpdatedAt ?? previous.scrapedAt } : {}),
     movies: included.filter((entry) => entry.type === 'movie'),
     tvShows: included.filter((entry) => entry.type === 'tv_show'),
+    skipped: skippedIds,
     errors,
   };
 }

@@ -16,19 +16,20 @@ function canonical(value) {
 }
 
 export function hasChanges(previous, next) {
-  const comparable = ({ scrapedAt, ...data }) => JSON.stringify(canonical(data));
+  const comparable = ({ scrapedAt, skipped = [], ...data }) => JSON.stringify(canonical({ ...data, skipped }));
   return comparable(previous) !== comparable(next);
 }
 
 export async function updateFile({
   output = 'movies.json',
-  url = DEFAULT_URL,
+  url,
   refreshTop = false,
   fetchImpl = globalThis.fetch,
 } = {}) {
   const previous = JSON.parse(await readFile(output, 'utf8'));
   const result = await scrape({
-    url,
+    // Start from wherever the site was last seen, so domain moves are followed.
+    url: url ?? previous.source ?? DEFAULT_URL,
     previous,
     refreshTop: refreshTop || needsTopRefresh(previous),
     fetchImpl,
@@ -59,7 +60,7 @@ if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file:').hre
     const { values } = parseArgs({
       options: {
         output: { type: 'string', default: 'movies.json' },
-        url: { type: 'string', default: DEFAULT_URL },
+        url: { type: 'string' },
         'refresh-top': { type: 'boolean', default: false },
       },
     });

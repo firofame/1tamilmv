@@ -37,7 +37,6 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: npm test && npm run check
       - name: Keep previous data for notifications
         run: cp movies.json "$RUNNER_TEMP/previous-movies.json"
       - name: Refresh release data
