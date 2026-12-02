@@ -1,7 +1,7 @@
 import { load } from 'cheerio';
 import { setTimeout as delay } from 'node:timers/promises';
 
-export const DEFAULT_URL = 'https://www.1tamilmv.capital/';
+export const DEFAULT_URL = 'https://www.1tamilmv.money/';
 export const SECTIONS = ['TOP RELEASES THIS WEEK', 'RECENTLY ADDED'];
 
 const PRE_DVD = /\bpre[\s._-]*dvd\b/i;
@@ -149,7 +149,6 @@ export function parseHomepage(html, baseUrl = DEFAULT_URL) {
             title: info.title,
             year: info.year,
             type: info.type,
-            language: 'Malayalam',
             ...classifyAudio(row.text),
             sections: [section],
             releaseTitle: row.text,
@@ -248,91 +247,68 @@ async function fetchPage(url, fetchImpl, timeoutMs) {
 
 export async function scrape({
   url = DEFAULT_URL,
+  previous,
   concurrency = 3,
   timeoutMs = 30_000,
   fetchImpl = globalThis.fetch,
-  previous,
-  refreshTop = true,
 } = {}) {
   const source = new URL(url);
   if (!['http:', 'https:'].includes(source.protocol)) throw new Error('URL must use HTTP or HTTPS.');
-  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 10) {
-    throw new Error('Concurrency must be an integer between 1 and 10.');
-  }
-  if (!Number.isInteger(timeoutMs) || timeoutMs < 1) throw new Error('Timeout must be a positive integer.');
-  if (previous && (!Array.isArray(previous.movies) || !Array.isArray(previous.tvShows) || !Array.isArray(previous.errors))) {
-    throw new Error('Previous data must contain movies, tvShows, and errors arrays.');
-  }
 
   const homepage = await fetchPage(source.href, fetchImpl, timeoutMs);
-  const current = parseHomepage(homepage.html, homepage.url);
-  const now = new Date().toISOString();
-  const cached = new Map((previous ? [...previous.movies, ...previous.tvShows] : [])
-    .map((entry) => [topicUrl(entry.url, entry.url).id, entry]));
-  const failed = new Set((previous?.errors ?? []).map((error) => topicUrl(error.url, error.url).id));
-  const entriesById = new Map();
-  if (previous && !refreshTop) {
-    for (const [id, entry] of cached) {
-      if (entry.sections.includes(SECTIONS[0])) entriesById.set(id, { ...entry, sections: [SECTIONS[0]] });
-    }
-  }
-  for (const entry of current) {
-    if (previous && !refreshTop) {
-      entry.sections = entry.sections.filter((section) => section !== SECTIONS[0]);
-      if (!entry.sections.length) continue;
-    }
-    const id = topicUrl(entry.url, entry.url).id;
-    if (previous && !refreshTop && entriesById.has(id)) {
-      entry.sections.unshift(SECTIONS[0]);
-    }
-    entriesById.set(id, entry);
-  }
-  const entries = [...entriesById.values()];
+  const listed = parseHomepage(homepage.html, homepage.url);
+  const idOf = (entry) => topicUrl(entry.url, entry.url).id;
+  const cached = new Map([...(previous?.movies ?? []), ...(previous?.tvShows ?? [])].map((entry) => [idOf(entry), entry]));
+  // Topics found to be Pre-DVD on their detail page stay skipped while listed.
+  const skipped = new Set(previous?.skipped ?? []);
+  const stillSkipped = listed.map(idOf).filter((id) => skipped.has(id));
+  const entries = listed.filter((entry) => !skipped.has(idOf(entry)));
+
+  // Details (poster, TV marker) are fetched once per topic and reused afterwards.
+  const toFetch = [];
   for (const entry of entries) {
-    const saved = cached.get(topicUrl(entry.url, entry.url).id);
-    if (previous) entry.firstSeenAt = saved?.firstSeenAt ?? (saved ? previous.scrapedAt : now);
-    if (saved) {
+    const saved = cached.get(idOf(entry));
+    if (!saved) {
+      toFetch.push(entry);
+    } else {
       entry.poster = saved.poster;
       if (saved.type === 'tv_show') entry.type = 'tv_show';
     }
-    // Re-derive from the listing text so entries reused from older JSON get
-    // the audio classification too.
-    Object.assign(entry, classifyAudio(entry.releaseTitle));
   }
+
   const errors = [];
   const excluded = new Set();
+  const preDvd = [];
   let next = 0;
   async function worker() {
-    while (next < entries.length) {
-      const entry = entries[next++];
-      const id = topicUrl(entry.url, entry.url).id;
-      if (cached.has(id) && !failed.has(id)) continue;
+    while (next < toFetch.length) {
+      const entry = toFetch[next++];
       try {
         const detail = await fetchPage(entry.url, fetchImpl, timeoutMs);
         const info = parseDetails(detail.html, detail.url);
         if (info.isPreDvd) {
           excluded.add(entry);
+          preDvd.push(entry);
           continue;
         }
         entry.poster = info.poster;
         if (info.type === 'tv_show') entry.type = 'tv_show';
       } catch (error) {
-        errors.push({
-          url: entry.url,
-          message: error instanceof Error ? error.message : String(error),
-        });
+        // Left out of this run's result, so it is retried (and announced) next time.
+        excluded.add(entry);
+        errors.push({ url: entry.url, message: error instanceof Error ? error.message : String(error) });
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(concurrency, entries.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(concurrency, toFetch.length) }, worker));
   const included = entries.filter((entry) => !excluded.has(entry));
 
   return {
     source: homepage.url,
-    scrapedAt: now,
-    ...(previous ? { topUpdatedAt: refreshTop ? now : previous.topUpdatedAt ?? previous.scrapedAt } : {}),
+    scrapedAt: new Date().toISOString(),
     movies: included.filter((entry) => entry.type === 'movie'),
     tvShows: included.filter((entry) => entry.type === 'tv_show'),
+    skipped: [...stillSkipped, ...preDvd.map(idOf)].sort((x, y) => Number(x) - Number(y)),
     errors,
   };
 }

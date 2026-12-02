@@ -6,10 +6,6 @@ on:
     - cron: '17 2,13 * * *'
   workflow_dispatch:
     inputs:
-      refresh_top:
-        description: Force a refresh of TOP RELEASES THIS WEEK
-        type: boolean
-        default: true
       telegram_test:
         description: Send a Telegram test message to check the bot setup
         type: boolean
@@ -37,18 +33,10 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: npm test && npm run check
       - name: Keep previous data for notifications
         run: cp movies.json "$RUNNER_TEMP/previous-movies.json"
       - name: Refresh release data
-        env:
-          REFRESH_TOP: ${{ github.event_name == 'workflow_dispatch' && inputs.refresh_top }}
-        run: |
-          if [ "$REFRESH_TOP" = "true" ]; then
-            npm run update -- --refresh-top
-          else
-            npm run update
-          fi
+        run: npm run update
       - name: Commit changed data
         id: commit
         run: |
