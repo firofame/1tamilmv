@@ -1,14 +1,13 @@
 # Malayalam release bot
 
 Posts new Malayalam releases from **TOP RELEASES THIS WEEK** and **RECENTLY
-ADDED** at <https://www.1tamilmv.money/> to a Telegram chat, four times a day.
+ADDED** at <https://www.1tamilmv.money/> to a Telegram chat, checking every hour.
 Requires Node.js 20.19 or newer.
 
 ## How it works
 
-[The workflow](.github/workflows/bot.yml) runs `node bot.js` at **01:17**, **07:17**,
-**13:17** and **19:17** UTC (06:47, 12:47, 18:47 and 00:47 IST), then commits
-`state.json` if it changed. GitHub sometimes delays or skips scheduled runs;
+[The workflow](.github/workflows/bot.yml) runs `node bot.js` every hour at **:17**,
+then commits `state.json` if it changed. GitHub sometimes delays or skips scheduled runs;
 the next run catches up without posting anything twice. Each run:
 
 1. Reads the homepage. It keeps releases with Malayalam audio (`Malayalam` or

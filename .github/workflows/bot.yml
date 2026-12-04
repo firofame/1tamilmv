@@ -2,10 +2,9 @@ name: Post new releases
 
 on:
   schedule:
-    # 01:17, 07:17, 13:17, 19:17 UTC = 06:47, 12:47, 18:47, 00:47 IST.
-    # GitHub sometimes delays or drops scheduled runs; state.json prevents
-    # duplicate posts, so extra runs make a missed one harmless.
-    - cron: '17 1,7,13,19 * * *'
+    # Every hour at :17. GitHub sometimes delays or drops scheduled runs;
+    # state.json prevents duplicate posts, so extra runs make a missed one harmless.
+    - cron: '17 * * * *'
   workflow_dispatch:
 
 concurrency:
