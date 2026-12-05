@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { episodeLabel, formatCaption, run, safeUrl, telegramSender } from '../bot.js';
+import { episodeLabel, formatCaption, isQuietHours, run, safeUrl, telegramSender } from '../bot.js';
 import { DEFAULT_URL } from '../scraper.js';
 
 const url = (id, base = DEFAULT_URL) => `${base}index.php?/forums/topic/${id}-example/`;
@@ -147,6 +147,31 @@ test('sends photos, falls back to text and retries rate limits', async () => {
   await send({ kind: 'new', entry: movie() });
   await send({ kind: 'new', entry: movie({ poster: 'https://images.example/2.jpg' }) });
   assert.deepEqual(calls, ['sendPhoto', 'sendPhoto', 'sendPhoto', 'sendMessage']);
+});
+
+test('adds a release page button and posts silently at night (India time)', async () => {
+  const bodies = [];
+  const fetchImpl = async (address, { body }) => {
+    bodies.push(JSON.parse(body));
+    return { status: 200, json: async () => ({ ok: true, result: {} }) };
+  };
+  let clock = new Date('2026-12-04T22:29:00Z'); // 3:59 AM IST
+  const send = telegramSender({ token: 't', chatId: 'c', fetchImpl, wait: async () => {}, now: () => clock });
+  await send({ kind: 'new', entry: movie() });
+  clock = new Date('2026-12-05T04:19:00Z'); // 9:49 AM IST
+  await send({ kind: 'new', entry: movie() });
+  assert.equal(bodies[0].disable_notification, true);
+  assert.equal(bodies[1].disable_notification, false);
+  assert.deepEqual(bodies[0].reply_markup.inline_keyboard[0][0].text, 'Release page');
+  assert.equal(bodies[0].reply_markup.inline_keyboard[0][0].url, movie().url);
+  assert.doesNotMatch(bodies[0].caption, /Release page/);
+});
+
+test('quiet hours run from 11 PM to 7 AM India time', () => {
+  assert.equal(isQuietHours(new Date('2026-12-05T17:29:00Z')), false); // 10:59 PM
+  assert.equal(isQuietHours(new Date('2026-12-05T17:30:00Z')), true); // 11:00 PM
+  assert.equal(isQuietHours(new Date('2026-12-06T01:29:00Z')), true); // 6:59 AM
+  assert.equal(isQuietHours(new Date('2026-12-06T01:30:00Z')), false); // 7:00 AM
 });
 
 test('errors never contain the bot token', async () => {

@@ -14,7 +14,8 @@ the next run catches up without posting anything twice. Each run:
    `MAL`, including multilingual dubs) and skips `PreDVD` releases.
 2. For each topic not in `state.json`, and each TV show whose episode range
    moved, opens the topic page for the poster and posts it: title, year,
-   original or dubbed, audio languages, episodes, a top-pick badge and a link.
+   original or dubbed, audio languages, episodes, a top-pick badge and a
+   **Release page** button. Posts between 11 PM and 7 AM India time arrive silently.
 3. Saves `state.json`: the site address, plus each listed topic ID with its
    episode label (`null` for topics whose page revealed a Pre-DVD release).
 
