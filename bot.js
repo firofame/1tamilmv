@@ -36,11 +36,16 @@ export function formatCaption({ kind, entry }) {
     `${entry.dubbed ? 'Dubbed' : 'Original'} · ${escapeHtml(audio)}`,
     entry.sections?.includes(SECTIONS[0]) && '⭐ Top release this week',
   ].filter(Boolean);
-  const link = safeUrl(entry.url) ? ['', `<a href="${escapeHtml(safeUrl(entry.url))}">Release page</a>`] : [];
   const release = entry.releaseTitle ? [`<i>${escapeHtml(entry.releaseTitle)}</i>`] : [];
   // Release titles are long and optional; drop them rather than truncating HTML mid-tag.
-  const full = [...lines, ...release, ...link].join('\n');
-  return full.length <= CAPTION_LIMIT ? full : [...lines, ...link].join('\n');
+  const full = [...lines, ...release].join('\n');
+  return full.length <= CAPTION_LIMIT ? full : lines.join('\n');
+}
+
+/** True from 11 PM to 7 AM India time, when posts should arrive without a sound. */
+export function isQuietHours(now = new Date()) {
+  const istHour = new Date(now.getTime() + 5.5 * 3600_000).getUTCHours();
+  return istHour >= 23 || istHour < 7;
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -66,24 +71,32 @@ export async function callTelegram(method, body, { token, fetchImpl = globalThis
 }
 
 /** Returns a function that posts one update, as a photo when the poster works and as text otherwise. */
-export function telegramSender({ token, chatId, fetchImpl = globalThis.fetch, wait = sleep }) {
+export function telegramSender({
+  token, chatId, fetchImpl = globalThis.fetch, wait = sleep, now = () => new Date(),
+}) {
   const options = { token, fetchImpl, wait };
   let first = true;
   return async (update) => {
     if (!first) await wait(1100); // stay under Telegram's per-chat rate limit
     first = false;
     const caption = formatCaption(update);
+    const link = safeUrl(update.entry.url);
+    const extras = {
+      parse_mode: 'HTML',
+      disable_notification: isQuietHours(now()),
+      ...(link && { reply_markup: { inline_keyboard: [[{ text: 'Release page', url: link }]] } }),
+    };
     const poster = safeUrl(update.entry.poster);
     if (poster) {
       try {
-        await callTelegram('sendPhoto', { chat_id: chatId, photo: poster, caption, parse_mode: 'HTML' }, options);
+        await callTelegram('sendPhoto', { chat_id: chatId, photo: poster, caption, ...extras }, options);
         return;
       } catch {
         // Telegram could not fetch the poster; fall back to text.
       }
     }
     await callTelegram('sendMessage', {
-      chat_id: chatId, text: caption, parse_mode: 'HTML', link_preview_options: { is_disabled: true },
+      chat_id: chatId, text: caption, ...extras, link_preview_options: { is_disabled: true },
     }, options);
   };
 }
@@ -158,7 +171,7 @@ if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file:').hre
     const { firstRun, sent, failures } = await run({
       url: values.url,
       save: !dryRun,
-      send: dryRun ? async (update) => console.log(`${formatCaption(update)}\n---`) : telegramSender({ token, chatId }),
+      send: dryRun ? async (update) => console.log(`${formatCaption(update)}\n${update.entry.url}\n---`) : telegramSender({ token, chatId }),
       filters: {
         audio: choice(process.env.TELEGRAM_AUDIO, ['all', 'original', 'dubbed'], 'TELEGRAM_AUDIO'),
         type: choice(process.env.TELEGRAM_TYPE, ['all', 'movie', 'tv_show'], 'TELEGRAM_TYPE'),
